@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+  <title>Frame &amp; Beam Solver</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <span class="app-title">Frame &amp; Beam Solver</span>
+    <span class="app-subtitle">2D Structural Analysis</span>
+  </div>
+  <div class="header-right">
+    <a href="../index.html" class="btn-ghost">← Home</a>
+    <a href="../beamsolver/index.html" class="btn-ghost">Beam Solver</a>
+    <button id="btn-example" class="btn-ghost">Example</button>
+    <button id="btn-reset"   class="btn-ghost">Reset</button>
+    <button id="btn-save"    class="btn-ghost" title="Save structure as JSON">💾 Save</button>
+    <label  id="btn-load-label" class="btn-ghost" title="Load structure from JSON" style="cursor:pointer">📂 Load
+      <input type="file" id="btn-load" accept=".json" style="display:none">
+    </label>
+  </div>
+</header>
+
+<div id="scenario-bar">
+  <div id="sc-tabs" class="sc-tabs"></div>
+  <div class="sc-actions">
+    <button id="btn-add-scenario" class="sc-action-btn sc-add-btn" title="New scenario">＋</button>
+  </div>
+</div>
+
+<div class="app-grid frame-grid">
+
+  <!-- ══════════ LEFT PANEL ══════════ -->
+  <aside class="left-panel">
+
+    <!-- Material + Section compact -->
+    <section class="panel-section">
+      <h3>Material &amp; Section</h3>
+      <select id="material-select" style="width:100%;margin-bottom:8px"></select>
+      <div id="custom-material" class="custom-inputs" style="display:none;margin-bottom:8px">
+        <div class="input-row-2">
+          <div class="input-labeled"><label>E (MPa)</label><input type="number" id="custom-E"  value="210000"></div>
+          <div class="input-labeled"><label>Fy (MPa)</label><input type="number" id="custom-Fy" value="275"></div>
+        </div>
+      </div>
+      <div class="input-row-2">
+        <div class="input-labeled"><label>A (mm²)</label><input type="number" id="input-area"    value="5000"     min="1" step="500"></div>
+        <div class="input-labeled"><label>I (mm⁴)</label><input type="number" id="input-inertia" value="50000000" min="1" step="1000000"></div>
+      </div>
+    </section>
+
+    <!-- Canvas settings -->
+    <section class="panel-section">
+      <h3>Grid</h3>
+      <label class="direction-row" style="margin-bottom:6px">
+        <input type="checkbox" id="snap-grid" checked> Snap to grid
+      </label>
+      <div class="input-labeled">
+        <label>Spacing (mm)</label>
+        <input type="number" id="grid-spacing" value="500" min="10" step="100">
+      </div>
+    </section>
+
+    <!-- Roller angle (hidden unless needed) -->
+    <section class="panel-section" id="roller-angle-panel" style="display:none">
+      <h3>Roller Angle</h3>
+      <div class="input-labeled">
+        <label>Angle (°)  <span class="hint" style="display:inline">(0 = vertical reaction, 90 = horizontal)</span></label>
+        <input type="number" id="add-support-angle" value="0" step="90">
+      </div>
+    </section>
+
+    <!-- Elements list -->
+    <section class="panel-section" style="flex:1;min-height:0">
+      <h3>Elements</h3>
+      <div id="elements-list" class="elements-list"></div>
+    </section>
+
+  </aside>
+
+  <!-- ══════════ CENTER PANEL ══════════ -->
+  <main class="center-panel truss-center">
+
+    <div id="toolbar">
+      <span class="toolbar-label">Draw:</span>
+      <button class="tool-btn" data-mode="add-beam" title="Click start node, click end node. Hover midspan of existing beam to auto-connect.">━ Beam</button>
+      <span class="toolbar-sep"></span>
+      <span class="toolbar-label">Supports:</span>
+      <button class="tool-btn" data-mode="add-pin"    title="Click a node">⊿ Pin</button>
+      <button class="tool-btn" data-mode="add-roller" title="Click a node">○ Roller</button>
+      <button class="tool-btn" data-mode="add-fixed"  title="Click a node">▐ Fixed</button>
+      <span class="toolbar-sep"></span>
+      <button class="tool-btn active" data-mode="select" title="Select beam to edit loads · drag to move nodes">✦ Select</button>
+      <button class="tool-btn"        data-mode="delete"  title="Delete beam or support">✕ Delete</button>
+      <span class="toolbar-sep"></span>
+      <button id="btn-fit" class="tool-btn" title="Fit view">⊡ Fit</button>
+    </div>
+
+    <div id="solver-banner" class="solver-banner" style="display:none"></div>
+
+    <div id="canvas-container" style="flex:1;min-height:0">
+      <svg id="truss-svg" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#ffb347"/>
+          </marker>
+        </defs>
+        <rect id="canvas-bg" x="0" y="0" width="100%" height="100%" fill="#0f1117"/>
+        <g id="world">
+          <g id="layer-grid"></g>
+          <g id="layer-members"></g>
+          <g id="layer-supports"></g>
+          <g id="layer-nodes"></g>
+          <g id="layer-results"></g>
+          <g id="layer-rubber"></g>
+        </g>
+        <!-- screen-space layers (no world transform) -->
+        <g id="layer-labels"></g>
+        <g id="layer-loads-screen"></g>
+      </svg>
+    </div>
+
+    <!-- ══════════ DIAGRAM PANEL (inline, bottom of canvas area) ══════════ -->
+    <div id="diagram-panel" style="display:none">
+      <div class="diag-panel-header">
+        <span class="diag-panel-title">📊 Structural Diagrams — SFD &amp; BMD</span>
+        <button class="diag-panel-close" onclick="this.closest('#diagram-panel').style.display='none'; document.getElementById('btn-diagrams').textContent='📊 Diagrams'">✕</button>
+      </div>
+      <div id="diagram-panel-body" class="diag-panel-body"></div>
+    </div>
+
+  </main>
+
+  <!-- ══════════ RIGHT PANEL ══════════ -->
+  <aside class="right-panel">
+
+    <!-- ── Beam editor (shown when a beam is selected) ── -->
+    <div id="beam-editor" style="display:none">
+      <section class="panel-section beam-editor-top">
+        <div class="beam-editor-title-row">
+          <h3 id="beam-load-title">B?</h3>
+          <span id="beam-editor-length" class="beam-length-lbl"></span>
+        </div>
+        <div id="beam-editor-orient" style="font-size:11px;color:var(--text3);margin-bottom:8px;font-family:monospace"></div>
+
+        <!-- Coordinates -->
+        <div class="beam-coord-grid" style="margin-bottom:10px">
+          <div class="input-row-2">
+            <div class="input-labeled"><label>Start X (mm)</label><input type="number" id="bcoord-x1" step="100"></div>
+            <div class="input-labeled"><label>Start Y (mm)</label><input type="number" id="bcoord-y1" step="100"></div>
+          </div>
+          <div class="input-row-2" style="margin-top:4px">
+            <div class="input-labeled"><label>End X (mm)</label><input type="number" id="bcoord-x2" step="100"></div>
+            <div class="input-labeled"><label>End Y (mm)</label><input type="number" id="bcoord-y2" step="100"></div>
+          </div>
+        </div>
+
+        <!-- Connection types -->
+        <div class="conn-section" style="margin-bottom:10px">
+          <div class="conn-section-row">
+            <span class="conn-label">Start:</span>
+            <div class="conn-type-row">
+              <button class="conn-btn active" id="bconn-start-rigid">Rigid</button>
+              <button class="conn-btn"        id="bconn-start-hinge">Hinge</button>
+            </div>
+          </div>
+          <div class="conn-section-row">
+            <span class="conn-label">End:</span>
+            <div class="conn-type-row">
+              <button class="conn-btn active" id="bconn-end-rigid">Rigid</button>
+              <button class="conn-btn"        id="bconn-end-hinge">Hinge</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Per-beam material + section (open by default) -->
+        <details class="beam-props-details" open>
+          <summary class="beam-props-summary">Section &amp; Material</summary>
+          <div class="beam-props-body">
+            <div class="input-labeled" style="margin-bottom:6px">
+              <label>Material preset</label>
+              <select id="bprop-mat-select" style="width:100%">
+                <option value="">— pick preset —</option>
+                <option value="S275">Steel S275 (E=210 GPa, Fy=275 MPa)</option>
+                <option value="S355">Steel S355 (E=210 GPa, Fy=355 MPa)</option>
+                <option value="AL6061">Aluminium 6061 (E=69 GPa, Fy=276 MPa)</option>
+                <option value="CONC">Concrete C30 (E=32 GPa, Fy=30 MPa)</option>
+              </select>
+            </div>
+            <div class="input-row-2">
+              <div class="input-labeled"><label>E (MPa)</label><input type="number" id="bprop-E" step="1000" min="1"></div>
+              <div class="input-labeled"><label>Fy (MPa)</label><input type="number" id="bprop-Fy" step="10" min="1"></div>
+            </div>
+            <div class="input-row-2" style="margin-top:4px">
+              <div class="input-labeled"><label>A (mm²)</label><input type="number" id="bprop-A" step="500" min="1"></div>
+              <div class="input-labeled"><label>I (mm⁴)</label><input type="number" id="bprop-I" step="1000000" min="1"></div>
+            </div>
+          </div>
+        </details>
+
+        <!-- Add load buttons -->
+        <div class="add-load-btns" style="margin-top:10px">
+          <button id="btn-add-udl"    class="btn-load-type">＋ UDL</button>
+          <button id="btn-add-point"  class="btn-load-type">＋ Point</button>
+          <button id="btn-add-moment" class="btn-load-type">＋ Moment</button>
+        </div>
+      </section>
+
+      <!-- Load list -->
+      <section class="panel-section" style="padding-top:0;border-top:none">
+        <div id="beam-load-list" class="beam-load-list"></div>
+      </section>
+    </div>
+
+    <!-- ── Support editor (shown when a support is selected) ── -->
+    <div id="support-editor" style="display:none">
+      <section class="panel-section">
+        <div class="beam-editor-title-row">
+          <h3 id="sup-editor-title">Support</h3>
+          <span id="sup-editor-node" class="beam-length-lbl"></span>
+        </div>
+        <!-- Type buttons -->
+        <div class="conn-type-row" style="margin-bottom:10px;gap:4px">
+          <button class="conn-btn" id="sup-type-pin"    style="flex:1">⊿ Pin</button>
+          <button class="conn-btn" id="sup-type-roller" style="flex:1">○ Roller</button>
+          <button class="conn-btn" id="sup-type-fixed"  style="flex:1">▐ Fixed</button>
+        </div>
+        <!-- Node coordinates (moves the node) -->
+        <div class="input-row-2" style="margin-bottom:6px">
+          <div class="input-labeled"><label>Node X (mm)</label><input type="number" id="sup-x" step="100"></div>
+          <div class="input-labeled"><label>Node Y (mm)</label><input type="number" id="sup-y" step="100"></div>
+        </div>
+        <!-- Angle (roller only) -->
+        <div class="input-labeled" id="sup-angle-wrap">
+          <label>Roller angle (°)  <span class="hint" style="display:inline">0° = vertical reaction</span></label>
+          <input type="number" id="sup-angle" step="15" min="-180" max="180">
+        </div>
+      </section>
+    </div>
+
+    <!-- ── No selection hint ── -->
+    <section class="panel-section" id="no-beam-selected">
+      <div class="hint select-hint">
+        <div style="font-size:22px;margin-bottom:6px">✦</div>
+        <div><strong>Select</strong> a beam or support to edit</div>
+        <div style="margin-top:6px;color:var(--text3)">Use ⊿ Pin / ○ Roller / ▐ Fixed tools<br>to click nodes and add supports</div>
+      </div>
+    </section>
+
+    <!-- ── Solve button ── -->
+    <section class="panel-section">
+      <button id="btn-solve" class="btn-solve-main">▶ Solve</button>
+      <div style="display:flex;gap:5px;margin-top:7px">
+        <button id="btn-diagrams" class="btn-ghost" style="flex:1" title="Show SFD/BMD diagrams">📊 Diagrams</button>
+        <button id="btn-export"   class="btn-ghost" style="flex:1" title="Export analysis report">⬇ Export</button>
+      </div>
+    </section>
+
+    <!-- ── Results ── -->
+    <section class="panel-section">
+      <h3>Results</h3>
+      <div id="results-summary"><div class="hint">Press ▶ Solve to run analysis</div></div>
+    </section>
+
+    <section class="panel-section">
+      <h3>Member Forces</h3>
+      <div id="results-members" class="results-table"></div>
+    </section>
+
+    <section class="panel-section">
+      <h3>Reactions</h3>
+      <div id="results-reactions" class="results-table"></div>
+    </section>
+
+    <section class="panel-section">
+      <h3>Node Displacements</h3>
+      <div id="results-displacements" class="results-table"></div>
+    </section>
+
+  </aside>
+
+</div>
+
+<script type="module" src="js/main.js?v=17"></script>
+</body>
+</html>

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <title>Beam Solver</title>
+  <link rel="stylesheet" href="lib/katex/katex.min.css">
+  <script defer src="lib/katex/katex.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="header-left">
+      <span class="app-title">Beam Solver</span>
+      <span class="app-subtitle">Structural Analysis · Metric</span>
+    </div>
+    <div class="header-right">
+      <a href="../index.html" class="btn-ghost">← Home</a>
+      <a href="../framesolver/index.html" class="btn-ghost">Frame Solver →</a>
+      <button id="btn-export-pdf" class="btn-ghost">Export PDF</button>
+      <button id="btn-reset" class="btn-ghost">Reset</button>
+      <button id="btn-example" class="btn-ghost">Load Example</button>
+    </div>
+  </header>
+
+  <div id="scenario-bar">
+    <div id="sc-tabs" class="sc-tabs"></div>
+    <div class="sc-actions">
+      <button id="btn-dup-scenario" class="sc-action-btn" title="Duplicate current analysis">⧉</button>
+      <button id="btn-add-scenario" class="sc-action-btn sc-add-btn" title="New analysis">＋</button>
+    </div>
+  </div>
+
+  <div class="app-grid">
+
+    <!-- LEFT PANEL -->
+    <aside class="left-panel">
+
+      <section class="panel-section">
+        <h3>Beam Length</h3>
+        <div class="input-row">
+          <input type="number" id="beam-length" value="5000" min="1" step="100">
+          <span class="unit-badge">mm</span>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h3>Material</h3>
+        <select id="material-select"></select>
+        <div id="custom-material" class="custom-inputs" style="display:none">
+          <div class="input-labeled"><label>E (MPa)</label><input type="number" id="custom-E" placeholder="210000"></div>
+          <div class="input-labeled"><label>Fy (MPa)</label><input type="number" id="custom-Fy" placeholder="235"></div>
+        </div>
+        <div id="material-props" class="prop-table"></div>
+      </section>
+
+      <section class="panel-section">
+        <h3>Cross-Section</h3>
+        <div id="section-type-row" class="section-type-row"></div>
+        <div id="section-dims" class="section-dims"></div>
+        <div id="section-props" class="prop-table"></div>
+        <div class="section-viewer-header">
+          <span>Cross-Section View</span>
+          <label class="section-stress-label">
+            <input type="checkbox" id="section-stress-toggle"> Stress
+          </label>
+        </div>
+        <div id="section-viewer" class="section-viewer"></div>
+      </section>
+
+      <section class="panel-section">
+        <h3>Add Load / Support</h3>
+        <p class="hint">Select a tool in the toolbar, then click on the beam or enter a position below</p>
+
+        <div id="load-params" class="load-params-panel">
+
+          <!-- Point load params -->
+          <div id="param-magnitude" class="param-group" style="display:none">
+            <div class="input-labeled">
+              <label>Magnitude (N)</label>
+              <input type="number" id="input-magnitude" value="10000" step="100">
+            </div>
+            <div class="direction-row">
+              <label><input type="radio" name="dir" value="-1" checked> Downward ↓</label>
+              <label><input type="radio" name="dir" value="1"> Upward ↑</label>
+            </div>
+            <div class="input-labeled">
+              <label>Position x (mm)</label>
+              <input type="number" id="input-point-x" value="" placeholder="click beam or type" step="10">
+            </div>
+            <button id="btn-add-point" class="btn-add">Add Point Load</button>
+          </div>
+
+          <!-- Distributed load params -->
+          <div id="param-dist" class="param-group" style="display:none">
+            <div class="input-labeled">
+              <label>Intensity w₁ (N/mm)</label>
+              <input type="number" id="input-w" value="10" step="1">
+            </div>
+            <div id="param-w2-row" style="display:none">
+              <div class="input-labeled">
+                <label>End intensity w₂ (N/mm)</label>
+                <input type="number" id="input-w2" value="0" step="1">
+              </div>
+            </div>
+            <div class="direction-row">
+              <label><input type="radio" name="wdir" value="-1" checked> Downward ↓</label>
+              <label><input type="radio" name="wdir" value="1"> Upward ↑</label>
+            </div>
+            <div class="input-labeled">
+              <label>Start x₁ (mm)</label>
+              <input type="number" id="input-dist-x1" value="0" step="10">
+            </div>
+            <div class="input-labeled">
+              <label>End x₂ (mm)</label>
+              <input type="number" id="input-dist-x2" value="" placeholder="= beam length" step="10">
+            </div>
+            <button id="btn-add-dist" class="btn-add">Add Distributed Load</button>
+          </div>
+
+          <!-- Asymmetric Weight params (tent load — defined by total F + CoM) -->
+          <div id="param-weight" class="param-group" style="display:none">
+            <p class="hint" style="margin-bottom:8px">Enter total weight &amp; center of mass. Modelled as a triangular pressure distribution peaking at the CoM.</p>
+            <div class="input-labeled">
+              <label>Total Weight (kg)</label>
+              <input type="number" id="input-weight-F" value="100" step="1" min="0">
+            </div>
+            <div class="direction-row">
+              <label><input type="radio" name="weightdir" value="-1" checked> Downward ↓</label>
+              <label><input type="radio" name="weightdir" value="1"> Upward ↑</label>
+            </div>
+            <div class="input-labeled">
+              <label>Center of Mass x̄ (mm)</label>
+              <input type="number" id="input-weight-xcm" value="" placeholder="click beam or type" step="10">
+            </div>
+            <div class="input-labeled">
+              <label>Load Start x₁ (mm)</label>
+              <input type="number" id="input-weight-x1" value="0" step="10">
+            </div>
+            <div class="input-labeled">
+              <label>Load End x₂ (mm)</label>
+              <input type="number" id="input-weight-x2" value="" placeholder="= beam length" step="10">
+            </div>
+            <div id="weight-preview" class="eq-note" style="margin:6px 0;min-height:16px"></div>
+            <button id="btn-add-weight" class="btn-add">Add Weight</button>
+          </div>
+
+          <!-- Angled load params -->
+          <div id="param-angled" class="param-group" style="display:none">
+            <div class="input-labeled">
+              <label>Magnitude (N)</label>
+              <input type="number" id="input-angled-mag" value="10000" step="100" min="0">
+            </div>
+            <div class="input-labeled">
+              <label>Angle θ (° from +x axis)</label>
+              <input type="number" id="input-angled-angle" value="-90" step="5" min="-180" max="180">
+            </div>
+            <p class="hint" style="margin:3px 0 6px">0°=right · 90°=up · −90°=down · 180°=left</p>
+            <div id="angled-preview" class="eq-note" style="margin:4px 0;min-height:14px"></div>
+            <div class="input-labeled">
+              <label>Position x (mm)</label>
+              <input type="number" id="input-angled-x" value="" placeholder="click beam or type" step="10">
+            </div>
+            <button id="btn-add-angled-submit" class="btn-add">Add Angled Load</button>
+          </div>
+
+          <!-- Moment params -->
+          <div id="param-moment" class="param-group" style="display:none">
+            <div class="input-labeled">
+              <label>Moment (N·mm)</label>
+              <input type="number" id="input-moment" value="1000000" step="1000">
+            </div>
+            <div class="direction-row">
+              <label><input type="radio" name="mdir" value="1" checked> CCW ↺</label>
+              <label><input type="radio" name="mdir" value="-1"> CW ↻</label>
+            </div>
+            <div class="input-labeled">
+              <label>Position x (mm)</label>
+              <input type="number" id="input-moment-x" value="" placeholder="click beam or type" step="10">
+            </div>
+            <button id="btn-add-moment" class="btn-add">Add Moment</button>
+          </div>
+
+          <!-- Support params -->
+          <div id="param-support" class="param-group" style="display:none">
+            <div class="input-labeled">
+              <label>Position x (mm)</label>
+              <input type="number" id="input-support-x" value="0" step="10">
+            </div>
+            <button id="btn-add-support" class="btn-add">Add Support</button>
+          </div>
+
+        </div>
+
+        <!-- Elements list with inline editing -->
+        <div id="elements-list" class="elements-list"></div>
+      </section>
+
+    </aside>
+
+    <!-- CENTER PANEL -->
+    <main class="center-panel">
+
+      <div id="toolbar">
+        <span class="toolbar-label">Supports:</span>
+        <button class="tool-btn" id="btn-add-pin"    data-mode="add-pin"    title="Add Pin Support">⊿ Pin</button>
+        <button class="tool-btn" id="btn-add-roller" data-mode="add-roller" title="Add Roller Support">○ Roller</button>
+        <button class="tool-btn" id="btn-add-fixed"  data-mode="add-fixed"  title="Add Fixed Support">▐ Fixed</button>
+        <span class="toolbar-sep"></span>
+        <span class="toolbar-label">Loads:</span>
+        <button class="tool-btn" id="btn-add-point"     data-mode="add-point"     title="Add Point Load">↓ Point</button>
+        <button class="tool-btn" id="btn-add-udl"       data-mode="add-udl"       title="Add Uniform Load">⬇ UDL</button>
+        <button class="tool-btn" id="btn-add-triangular" data-mode="add-triangular" title="Add Triangular Load">△ Tri</button>
+        <button class="tool-btn" id="btn-add-weight"     data-mode="add-weight"     title="Add Asymmetric Weight (by Total Force + CoM)">⊿ Weight</button>
+        <button class="tool-btn" id="btn-add-moment"    data-mode="add-moment"    title="Add Applied Moment">↺ Moment</button>
+        <button class="tool-btn" id="btn-add-angled"   data-mode="add-angled"    title="Add Force at an Angle">↗ Angled</button>
+        <span class="toolbar-sep"></span>
+        <button class="tool-btn active" data-mode="select" title="Select / Move">✦ Select</button>
+        <button class="tool-btn" data-mode="delete"        title="Delete">✕ Delete</button>
+      </div>
+
+      <div id="legend-bar" class="legend-bar">
+        <button id="btn-legend" class="legend-toggle">Sign Convention &amp; Legend <span id="legend-arrow">▼</span></button>
+        <div id="legend-content" class="legend-content" style="display:none">
+          <div class="legend-grid">
+            <div class="legend-item"><span class="legend-swatch" style="background:rgba(79,142,247,0.5)"></span><span>Shear (+): left face up, right face down</span></div>
+            <div class="legend-item"><span class="legend-swatch" style="background:rgba(200,80,80,0.5)"></span><span>Shear (−): left face down</span></div>
+            <div class="legend-item"><span class="legend-swatch" style="background:rgba(62,207,142,0.5)"></span><span>Moment (+): sagging — tension on bottom</span></div>
+            <div class="legend-item"><span class="legend-swatch" style="background:rgba(200,80,80,0.4)"></span><span>Moment (−): hogging — tension on top</span></div>
+            <div class="legend-item"><span class="legend-swatch" style="background:rgba(100,80,200,0.5)"></span><span>Deflection: positive = downward</span></div>
+            <div class="legend-item"><span style="color:#4f8ef7;font-weight:bold;margin-right:6px">⊿</span><span>Pin — Fx, Fy restrained</span></div>
+            <div class="legend-item"><span style="color:#3ecf8e;font-weight:bold;margin-right:6px">○</span><span>Roller — Fy restrained</span></div>
+            <div class="legend-item"><span style="color:#f25f5c;font-weight:bold;margin-right:6px">▐</span><span>Fixed — Fx, Fy, Mz restrained</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="solver-banner" class="solver-banner" style="display:none"></div>
+
+      <div id="beam-container">
+        <div id="beam-tooltip" class="beam-tooltip"></div>
+        <svg id="beam-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+
+      <div id="diagrams-container">
+        <div class="diagram-wrapper">
+          <div class="diagram-title">Shear Force Diagram <span class="diagram-unit">(kN)</span></div>
+          <svg id="sfd-svg" class="diagram-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+        <div class="diagram-wrapper">
+          <div class="diagram-title">Bending Moment Diagram <span class="diagram-unit">(kN·m)</span></div>
+          <svg id="bmd-svg" class="diagram-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+        <div class="diagram-wrapper">
+          <div class="diagram-title">Deflection Diagram <span class="diagram-unit">(mm)</span></div>
+          <svg id="defl-svg" class="diagram-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+      </div>
+
+      <div id="no-result-msg" class="no-result-msg">
+        Add supports and a cross-section to see results
+      </div>
+
+    </main>
+
+    <!-- RIGHT PANEL -->
+    <aside class="right-panel">
+
+      <section class="panel-section">
+        <h3>Results</h3>
+        <div id="results-table" class="results-table"></div>
+        <div id="fs-gauge" class="fs-gauge"></div>
+      </section>
+
+      <section class="panel-section" id="checks-section">
+        <h3 class="section-h3 collapsible-h3" id="checks-h3">
+          Sanity Checks
+          <span class="collapse-arrow" id="checks-arrow">▼</span>
+        </h3>
+        <div id="checks-panel" class="checks-panel"></div>
+      </section>
+
+      <section class="panel-section">
+        <h3>Step-by-Step Equations</h3>
+        <div id="eq-panel" class="eq-panel">
+          <p class="hint">Results will appear here after solving</p>
+        </div>
+      </section>
+
+    </aside>
+
+  </div>
+
+  <div id="print-report"></div>
+  <script type="module" src="js/main.js?v=17"></script>
+</body>
+</html>

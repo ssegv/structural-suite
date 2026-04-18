@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Structural Solver Suite</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #0f1117;
+      --bg2:     #1a1d27;
+      --bg3:     #22263a;
+      --border:  #2e3450;
+      --accent:  #4f8ef7;
+      --green:   #3ecf8e;
+      --orange:  #ffb347;
+      --text:    #e8eaf0;
+      --text2:   #8891b0;
+      --text3:   #555d82;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+
+    header {
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      padding: 0 32px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header-brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .header-brand h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+    .header-brand span {
+      font-size: 12px;
+      color: var(--text3);
+    }
+    .header-badge {
+      font-size: 11px;
+      background: var(--bg3);
+      border: 1px solid var(--border);
+      color: var(--text2);
+      padding: 3px 10px;
+      border-radius: 12px;
+    }
+
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 64px 24px 80px;
+    }
+
+    .hero {
+      text-align: center;
+      margin-bottom: 64px;
+    }
+    .hero h2 {
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      line-height: 1.2;
+      margin-bottom: 16px;
+      background: linear-gradient(135deg, #e8eaf0 30%, #4f8ef7 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero p {
+      font-size: 15px;
+      color: var(--text2);
+      max-width: 520px;
+      margin: 0 auto;
+      line-height: 1.6;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+    @media (max-width: 640px) {
+      .cards { grid-template-columns: 1fr; }
+      .hero h2 { font-size: 26px; }
+    }
+
+    .card {
+      background: var(--bg2);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 28px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      text-decoration: none;
+      color: inherit;
+      transition: border-color 0.2s, transform 0.15s, box-shadow 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+    .card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      transition: opacity 0.2s;
+      pointer-events: none;
+    }
+    .card-beam::before  { background: radial-gradient(ellipse at top left, rgba(79,142,247,0.07) 0%, transparent 65%); }
+    .card-frame::before { background: radial-gradient(ellipse at top left, rgba(62,207,142,0.07) 0%, transparent 65%); }
+    .card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.4);
+    }
+    .card-beam:hover  { border-color: var(--accent); }
+    .card-frame:hover { border-color: var(--green); }
+    .card:hover::before { opacity: 1; }
+
+    .card-icon {
+      font-size: 32px;
+      line-height: 1;
+    }
+    .card-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+    }
+    .card-beam  .card-title { color: var(--accent); }
+    .card-frame .card-title { color: var(--green); }
+
+    .card-desc {
+      font-size: 13px;
+      color: var(--text2);
+      line-height: 1.6;
+      flex: 1;
+    }
+
+    .card-features {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .card-features li {
+      font-size: 12px;
+      color: var(--text3);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .card-features li::before {
+      content: '✓';
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .card-beam  .card-features li::before { color: var(--accent); }
+    .card-frame .card-features li::before { color: var(--green); }
+
+    .card-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+      padding: 9px 20px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      transition: opacity 0.15s;
+      align-self: flex-start;
+    }
+    .card-beam  .card-cta { background: var(--accent); color: #fff; }
+    .card-frame .card-cta { background: var(--green);  color: #0a1a10; }
+    .card-cta:hover { opacity: 0.88; }
+
+    .footer {
+      text-align: center;
+      margin-top: 72px;
+      font-size: 12px;
+      color: var(--text3);
+    }
+    .footer a { color: var(--text3); text-decoration: none; }
+    .footer a:hover { color: var(--text2); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-brand">
+      <h1>Structural Solver Suite</h1>
+      <span>Browser-based · No install · Metric</span>
+    </div>
+    <span class="header-badge">Open Source</span>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h2>2D Structural Analysis<br>in your browser</h2>
+      <p>Two complementary tools for beam and frame analysis. No server, no install — pure JavaScript running locally in your browser.</p>
+    </section>
+
+    <div class="cards">
+
+      <a href="beamsolver/index.html" class="card card-beam">
+        <div class="card-icon">━</div>
+        <div class="card-title">Beam Solver</div>
+        <p class="card-desc">
+          Single-span and multi-span beam analysis with interactive load placement, section picker, and step-by-step equations.
+        </p>
+        <ul class="card-features">
+          <li>Pin, roller, fixed supports — determininate &amp; indeterminate</li>
+          <li>UDL, point loads, triangular, moments</li>
+          <li>AISC W/S/C section library with search</li>
+          <li>SFD, BMD, deflection diagrams</li>
+          <li>KaTeX rendered equilibrium equations</li>
+          <li>Export full analysis report</li>
+        </ul>
+        <span class="card-cta">Open Beam Solver →</span>
+      </a>
+
+      <a href="framesolver/index.html" class="card card-frame">
+        <div class="card-icon">⊞</div>
+        <div class="card-title">Frame Solver</div>
+        <p class="card-desc">
+          2D frame and truss analysis using the Direct Stiffness Method. Draw arbitrary frames interactively on a grid canvas.
+        </p>
+        <ul class="card-features">
+          <li>Direct Stiffness Method (DSM) — Euler-Bernoulli beams</li>
+          <li>Rigid and hinge connections per beam-end</li>
+          <li>UDL, point loads, moments on any member</li>
+          <li>Inline SFD &amp; BMD per logical beam</li>
+          <li>Per-member material and section properties</li>
+          <li>Save / Load JSON · Export report</li>
+        </ul>
+        <span class="card-cta">Open Frame Solver →</span>
+      </a>
+
+    </div>
+
+    <p class="footer">
+      Open source · Pure vanilla JS, no build step ·
+      <a href="https://github.com/segevgal/structural-suite" target="_blank">GitHub</a>
+    </p>
+  </main>
+</body>
+</html>
