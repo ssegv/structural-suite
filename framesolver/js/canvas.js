@@ -18,7 +18,7 @@ export function initCanvas(svgEl, getState, callbacks) {
   const {
     onAddBeam, onSplitAndConnect,
     onAddSupport, onDeleteElement, onMoveNode,
-    onSelectBeam,
+    onSelectBeam, onMoveLoad,
   } = callbacks;
 
   let panX=0, panY=0, zoom=0.12;
@@ -32,6 +32,12 @@ export function initCanvas(svgEl, getState, callbacks) {
   let dragNode  = null;   // { id, origX, origY, startRaw }
   let hoverSnap = null;   // { beamId, t, wx, wy }
   let mouseW    = { x:0, y:0 };
+
+  // Force drag state
+  let forceHitAreas = [];   // [{beamId, loadId, type, sx, sy, r, nix, niy, njx, njy, beamLen, origSpan}]
+  let forceDrag = null;     // active force drag state
+  let hoverIntersectionSnap = null; // snap to line-beam intersection
+  let _allIntersectionSnaps = [];
 
   // SVG layers
   const world      = svgEl.querySelector('#world');
@@ -102,6 +108,39 @@ export function initCanvas(svgEl, getState, callbacks) {
     return null;
   }
 
+  // ——— Force hit-test helper ———
+  function hitTestForce(sx, sy) {
+    for (const h of forceHitAreas)
+      if ((sx-h.sx)**2+(sy-h.sy)**2 < h.r**2) return h;
+    return null;
+  }
+
+  // ——— Intersection snaps ———
+  function findIntersectionSnaps(x1,y1,x2,y2) {
+    const snaps=[];
+    const {beams,nodes}=getState();
+    const nMap=new Map(nodes.map(n=>[n.id,n]));
+    const dx1=x2-x1, dy1=y2-y1;
+    if(Math.hypot(dx1,dy1)<1) return snaps;
+    for(const b of beams){
+      const ni=nMap.get(b.startNodeId), nj=nMap.get(b.endNodeId);
+      if(!ni||!nj) continue;
+      const dx2=nj.x-ni.x, dy2=nj.y-ni.y;
+      const det=-dx1*dy2+dx2*dy1;
+      if(Math.abs(det)<1e-9) continue;
+      const rx=ni.x-x1, ry=ni.y-y1;
+      const t=(-dy2*rx+dx2*ry)/det;
+      const s=(-dy1*rx+dx1*ry)/det;
+      if(s<0.02||s>0.98) continue; // must be ON the existing beam (not at endpoints)
+      const wx=x1+t*dx1, wy=y1+t*dy1;
+      const sm=w2s(x2,y2), si=w2s(wx,wy);
+      const dist=Math.hypot(sm.x-si.x,sm.y-si.y);
+      snaps.push({beamId:b.id, s, wx, wy, dist});
+    }
+    snaps.sort((a,b)=>a.dist-b.dist);
+    return snaps;
+  }
+
   // ——— Events ———
   svgEl.addEventListener('wheel', e => {
     e.preventDefault();
@@ -119,6 +158,31 @@ export function initCanvas(svgEl, getState, callbacks) {
     const {sx,sy}=getXY(e);
     const raw=s2w(sx,sy);
     const snapped=snapW(raw.x,raw.y);
+
+    // Check force drag FIRST (works in select or any mode)
+    const fHit = hitTestForce(sx, sy);
+    if (fHit) {
+      const wx = raw.x, wy = raw.y;
+      const dx = fHit.njx - fHit.nix, dy = fHit.njy - fHit.niy;
+      const L2 = dx*dx+dy*dy;
+      const t = L2>0 ? ((wx-fHit.nix)*dx+(wy-fHit.niy)*dy)/L2 : 0;
+      const xAlongBeam = Math.max(0, Math.min(1, t)) * fHit.beamLen;
+      forceDrag = { ...fHit, dragOffset: 0 };
+      if (fHit.type === 'udl') {
+        const { beams } = getState();
+        const seg = beams.find(b=>b.id===fHit.beamId);
+        const ld = seg && seg.loads.find(l=>l.id===fHit.loadId);
+        forceDrag.dragOffset = xAlongBeam - (ld ? (ld.x1??0) : 0);
+        forceDrag.origSpan = ld ? ((ld.x2??fHit.beamLen)-(ld.x1??0)) : fHit.beamLen;
+      } else {
+        // For point/moment: dragOffset is the t-offset from the hit position
+        const { beams } = getState();
+        const seg = beams.find(b=>b.id===fHit.beamId);
+        const ld = seg && seg.loads.find(l=>l.id===fHit.loadId);
+        forceDrag.dragOffset = xAlongBeam - (ld ? ((ld.pos??0.5)*fHit.beamLen) : xAlongBeam);
+      }
+      return;
+    }
 
     if(tool==='select'){
       const n=findNodeAt(sx,sy);
@@ -141,6 +205,10 @@ export function initCanvas(svgEl, getState, callbacks) {
       if(hoverSnap){
         const newId=onSplitAndConnect(hoverSnap.beamId, hoverSnap.t);
         if(newId!=null){ clickedNodeId=newId; clickedWx=hoverSnap.wx; clickedWy=hoverSnap.wy; }
+      } else if(!hoverSnap && hoverIntersectionSnap) {
+        clickedWx=hoverIntersectionSnap.wx;
+        clickedWy=hoverIntersectionSnap.wy;
+        // clickedNodeId stays null — addBeamByCoords will snap to beam at that position
       } else {
         const n=findNodeAt(sx,sy);
         if(n){ clickedNodeId=n.id; clickedWx=n.x; clickedWy=n.y; }
@@ -174,6 +242,26 @@ export function initCanvas(svgEl, getState, callbacks) {
     const {sx,sy}=getXY(e);
     const raw=s2w(sx,sy);
     mouseW=snapW(raw.x,raw.y);
+
+    // Handle force drag
+    if (forceDrag) {
+      const wx=raw.x, wy=raw.y;
+      const dx=forceDrag.njx-forceDrag.nix, dy=forceDrag.njy-forceDrag.niy;
+      const L2=dx*dx+dy*dy; if(L2<1) return;
+      const t=Math.max(0,Math.min(1,((wx-forceDrag.nix)*dx+(wy-forceDrag.niy)*dy)/L2));
+      if (forceDrag.type==='point'||forceDrag.type==='moment') {
+        onMoveLoad&&onMoveLoad(forceDrag.beamId, forceDrag.loadId, 'pos', t);
+      } else if (forceDrag.type==='udl') {
+        const x=t*forceDrag.beamLen;
+        const newX1=Math.max(0, x-forceDrag.dragOffset);
+        const newX2=Math.min(forceDrag.beamLen, newX1+forceDrag.origSpan);
+        const adjX1=newX2===forceDrag.beamLen?Math.max(0,newX2-forceDrag.origSpan):newX1;
+        onMoveLoad&&onMoveLoad(forceDrag.beamId, forceDrag.loadId, 'x1', adjX1);
+        onMoveLoad&&onMoveLoad(forceDrag.beamId, forceDrag.loadId, 'x2', adjX1+forceDrag.origSpan);
+      }
+      render(); return;
+    }
+
     if(dragNode){
       const dx=raw.x-dragNode.startRaw.x, dy=raw.y-dragNode.startRaw.y;
       const sn=snapW(dragNode.origX+dx,dragNode.origY+dy);
@@ -181,11 +269,23 @@ export function initCanvas(svgEl, getState, callbacks) {
       return;
     }
     hoverSnap=(tool==='add-beam')?findMidBeamSnap(raw.x,raw.y):null;
+
+    // Compute intersection snaps when drawing
+    if(tool==='add-beam'&&drawStart){
+      const iSnaps=findIntersectionSnaps(drawStart.wx,drawStart.wy,mouseW.x,mouseW.y);
+      hoverIntersectionSnap = iSnaps.length>0&&iSnaps[0].dist<SNAP_PX*2 ? iSnaps[0] : null;
+      _allIntersectionSnaps = iSnaps.filter(s=>s.dist>SNAP_PX*2);
+    } else {
+      hoverIntersectionSnap=null;
+      _allIntersectionSnaps=[];
+    }
+
     render();
   });
 
   svgEl.addEventListener('mouseup', e => {
     if(e.button===1){ panning=false; return; }
+    if(forceDrag) { forceDrag=null; return; }
     if(dragNode) dragNode=null;
   });
 
@@ -380,6 +480,7 @@ export function initCanvas(svgEl, getState, callbacks) {
 
   function renderBeamLoads(){
     clearLayer(lLoads);
+    forceHitAreas = []; // clear hit areas
     const {beams,nodes}=getState();
     const nMap=new Map(nodes.map(n=>[n.id,n]));
 
@@ -404,7 +505,16 @@ export function initCanvas(svgEl, getState, callbacks) {
       const sdx=sj.x-si.x, sdy=sj.y-si.y;
       const sLen=Math.sqrt(sdx*sdx+sdy*sdy)||1;
 
+      // Common beam geometry for hit areas
+      const beamGeom = {
+        nix: ni.x, niy: ni.y, njx: nj.x, njy: nj.y, beamLen: wL
+      };
+
       for(const ld of beam.loads){
+        // Check if this load is being dragged (for highlight)
+        const isDragging = forceDrag && forceDrag.beamId === beam.id && forceDrag.loadId === ld.id;
+        const loadColor = isDragging ? '#fff' : C_LOAD;
+        const momColor  = isDragging ? '#fff' : C_MOM;
 
         if(ld.type==='udl'){
           const w=ld.w||0; if(Math.abs(w)<1e-9) continue;
@@ -420,18 +530,28 @@ export function initCanvas(svgEl, getState, callbacks) {
             const t=a+(b-a)*k/(N-1);
             const tx=si.x+t*sdx, ty=si.y+t*sdy;
             const hx=tx, hy=ty+dirY*ARROW_PX;
-            arrow(hx,hy,tx,ty,C_LOAD,SW);
+            arrow(hx,hy,tx,ty,loadColor,SW);
             tailPts.push(`${hx},${hy}`);
           }
           lLoads.appendChild(mk('polyline',{points:tailPts.join(' '),fill:'none',
-            stroke:C_LOAD,'stroke-width':SW*0.7,'pointer-events':'none'}));
+            stroke:loadColor,'stroke-width':SW*0.7,'pointer-events':'none'}));
           // Value label at midpoint of UDL cap
           const midT=(a+b)/2;
           const lx=si.x+midT*sdx, ly=si.y+midT*sdy+dirY*ARROW_PX - dirY*4;
-          const lbl=mk('text',{x:lx,y:ly,fill:C_LOAD,'font-size':'10',
+          const lbl=mk('text',{x:lx,y:ly,fill:loadColor,'font-size':'10',
             'text-anchor':'middle','pointer-events':'none'});
           lbl.textContent=`${Math.abs(w).toFixed(1)} N/mm`;
           lLoads.appendChild(lbl);
+
+          // Hit area at midpoint of cap line
+          const capX = si.x+midT*sdx;
+          const capY = si.y+midT*sdy+dirY*ARROW_PX;
+          forceHitAreas.push({
+            beamId: beam.id, loadId: ld.id, type: 'udl',
+            sx: capX, sy: capY, r: 18,
+            ...beamGeom,
+            origSpan: (ld.x2??wL)-(ld.x1??0)
+          });
 
         } else if(ld.type==='point'){
           const Fx=ld.Fx||0, Fy=ld.Fy||0;
@@ -443,16 +563,23 @@ export function initCanvas(svgEl, getState, callbacks) {
           const tx=si.x+t*sdx, ty=si.y+t*sdy;
           const sx_dir=Fx/F, sy_dir=-Fy/F;
           const tailX=tx-sx_dir*ARROW_PX, tailY=ty-sy_dir*ARROW_PX;
-          arrow(tailX, tailY, tx, ty, C_LOAD, SW);
+          arrow(tailX, tailY, tx, ty, loadColor, SW);
           // Value + angle label alongside the arrow
           const ang = Math.round(Math.atan2(Fy, Fx)*180/Math.PI);
           const Fkn = (F/1000).toFixed(1);
           const lbl=mk('text',{
             x: tailX + (-sy_dir)*12,
             y: tailY + ( sx_dir)*12,
-            fill:C_LOAD,'font-size':'10','text-anchor':'middle','pointer-events':'none'});
+            fill:loadColor,'font-size':'10','text-anchor':'middle','pointer-events':'none'});
           lbl.textContent=`${Fkn} kN`;
           lLoads.appendChild(lbl);
+
+          // Hit area at arrowhead tip
+          forceHitAreas.push({
+            beamId: beam.id, loadId: ld.id, type: 'point',
+            sx: tx, sy: ty, r: 14,
+            ...beamGeom
+          });
 
         } else if(ld.type==='moment'){
           const M=ld.M||0; if(Math.abs(M)<1e-9) continue;
@@ -461,16 +588,23 @@ export function initCanvas(svgEl, getState, callbacks) {
           const r=MOM_R;
           const sweep=M>0?0:1;
           const d=`M ${cx+r} ${cy} A ${r} ${r} 0 0 ${sweep} ${cx} ${cy-r}`;
-          lLoads.appendChild(mk('path',{d,fill:'none',stroke:C_MOM,
+          lLoads.appendChild(mk('path',{d,fill:'none',stroke:momColor,
             'stroke-width':2,'pointer-events':'none'}));
           const sign=sweep?-1:1;
           lLoads.appendChild(mk('polygon',{
             points:`${cx-sign*8},${cy-r-4} ${cx-sign*8},${cy-r+4} ${cx},${cy-r}`,
-            fill:C_MOM,stroke:'none','pointer-events':'none'}));
-          const lbl=mk('text',{x:cx+r+5,y:cy+4,fill:C_MOM,'font-size':'10',
+            fill:momColor,stroke:'none','pointer-events':'none'}));
+          const lbl=mk('text',{x:cx+r+5,y:cy+4,fill:momColor,'font-size':'10',
             'pointer-events':'none'});
           lbl.textContent=`${(M/1e6).toFixed(1)} kN·m`;
           lLoads.appendChild(lbl);
+
+          // Hit area at center of moment symbol
+          forceHitAreas.push({
+            beamId: beam.id, loadId: ld.id, type: 'moment',
+            sx: cx, sy: cy, r: MOM_R+8,
+            ...beamGeom
+          });
         }
       }
     }
@@ -566,10 +700,33 @@ export function initCanvas(svgEl, getState, callbacks) {
   function renderRubber(){
     clearLayer(lRubber);
     if(drawStart){
-      const ex=hoverSnap?hoverSnap.wx:mouseW.x;
-      const ey=hoverSnap?hoverSnap.wy:mouseW.y;
+      const ex = hoverIntersectionSnap ? hoverIntersectionSnap.wx : (hoverSnap?hoverSnap.wx:mouseW.x);
+      const ey = hoverIntersectionSnap ? hoverIntersectionSnap.wy : (hoverSnap?hoverSnap.wy:mouseW.y);
       lRubber.appendChild(mk('line',{x1:drawStart.wx,y1:drawStart.wy,x2:ex,y2:ey,
         stroke:'#ffb347','stroke-width':lw(),'stroke-dasharray':`${lw()*8},${lw()*4}`}));
+
+      // Show all beam intersection indicators along the rubber band
+      for(const sn of (_allIntersectionSnaps||[])){
+        const sc=w2s(sn.wx,sn.wy);
+        const d=8; // diamond half-size px
+        lRubber.appendChild(mk('polygon',{
+          points:`${sc.x},${sc.y-d} ${sc.x+d},${sc.y} ${sc.x},${sc.y+d} ${sc.x-d},${sc.y}`,
+          fill:'rgba(255,179,71,0.15)',stroke:'#ffb347','stroke-width':'1.5','pointer-events':'none'
+        }));
+      }
+
+      // Show hover intersection snap (bigger, filled)
+      if(hoverIntersectionSnap){
+        const sc=w2s(hoverIntersectionSnap.wx,hoverIntersectionSnap.wy);
+        const d=9;
+        lRubber.appendChild(mk('polygon',{
+          points:`${sc.x},${sc.y-d} ${sc.x+d},${sc.y} ${sc.x},${sc.y+d} ${sc.x-d},${sc.y}`,
+          fill:'rgba(255,179,71,0.5)',stroke:'#ffb347','stroke-width':'2','pointer-events':'none'
+        }));
+        // Crosshair
+        lRubber.appendChild(mk('line',{x1:sc.x-12,y1:sc.y,x2:sc.x+12,y2:sc.y,stroke:'#ffb347','stroke-width':'1','stroke-dasharray':'3,2','pointer-events':'none'}));
+        lRubber.appendChild(mk('line',{x1:sc.x,y1:sc.y-12,x2:sc.x,y2:sc.y+12,stroke:'#ffb347','stroke-width':'1','stroke-dasharray':'3,2','pointer-events':'none'}));
+      }
     }
     if(hoverSnap){
       lRubber.appendChild(mk('circle',{cx:hoverSnap.wx,cy:hoverSnap.wy,

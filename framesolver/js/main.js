@@ -8,11 +8,11 @@ import {
   resetState, addScenario, switchScenario, deleteScenario,
   updateBeamProps, exportFullState, importState,
   getLogicalBeamGroups,
-} from './state.js?v=17';
-import { solve }              from './solver.js?v=18';
-import { initCanvas }         from './canvas.js?v=17';
-import { renderDiagramsInline } from './diagrams.js?v=17';
-import { exportReport }       from './report.js?v=17';
+} from './state.js?v=19';
+import { solve }              from './solver.js?v=19';
+import { initCanvas }         from './canvas.js?v=19';
+import { renderDiagramsInline } from './diagrams.js?v=19';
+import { exportReport }       from './report.js?v=19';
 
 // ——— Materials ———
 const MATERIALS = [
@@ -420,6 +420,115 @@ function renderResults() {
     nodes.forEach((n,i)=>h+=`<tr><td>N${i+1}</td><td>${fmt(dis[3*i])}</td><td>${fmt(dis[3*i+1])}</td><td>${fmt(dis[3*i+2]*1000)}</td></tr>`);
     dDiv.innerHTML=h+'</table>';
   } else dDiv.innerHTML='';
+
+  renderSanityChecks();
+}
+
+// ——— Sanity checks ———
+function renderSanityChecks() {
+  const div = document.getElementById('results-sanity');
+  if (!div) return;
+  const { results, beams, nodes, supports } = getState();
+
+  // Physical counts for DSI
+  const m = beams.length;
+  const n = nodes.length;
+  let r = 0;
+  for (const s of supports) {
+    if (s.type==='fixed') r+=3;
+    else if (s.type==='pin') r+=2;
+    else r+=1;
+  }
+  // Hinge count: external only (not internal split nodes)
+  let h = 0;
+  for (const b of beams) {
+    if (b.startConn==='hinge') h++;
+    if (b.endConn==='hinge') h++;
+  }
+  const DSI = 3*m + r - 3*n - h;
+  const cls = DSI < 0 ? ['Mechanism (unstable)', 'var(--red)']
+             : DSI === 0 ? ['Statically determinate', 'var(--green)']
+             : [`Indeterminate — deg. ${DSI}`, 'var(--accent)'];
+
+  let html = `
+    <div class="sanity-row">
+      <span class="sanity-formula">DSI = 3·${m}+${r}−3·${n}−${h} = <b>${DSI}</b></span>
+      <span class="sanity-badge" style="background:${cls[1]}1a;color:${cls[1]};border-color:${cls[1]}">${cls[0]}</span>
+    </div>`;
+
+  if (results && !results.error && results.reactions) {
+    // Global equilibrium
+    let sFx=0, sFy=0;
+    for (const b of beams) for (const ld of (b.loads||[])) {
+      if (ld.type==='point') { sFx+=ld.Fx||0; sFy+=ld.Fy||0; }
+      if (ld.type==='udl') {
+        const ni=nodes.find(nn=>nn.id===b.startNodeId), nj=nodes.find(nn=>nn.id===b.endNodeId);
+        if(ni&&nj){
+          const bLen=Math.hypot(nj.x-ni.x,nj.y-ni.y);
+          const angle=Math.atan2(nj.y-ni.y,nj.x-ni.x);
+          const c=Math.cos(angle), s2=Math.sin(angle);
+          const x1=ld.x1??0, x2=ld.x2??bLen;
+          const W=(ld.w||0)*(x2-x1);
+          sFx-=W*s2; sFy-=W*c; // w acts perpendicular to beam, gravity component
+        }
+      }
+    }
+    let rFx=0, rFy=0;
+    for (const r2 of results.reactions) { rFx+=r2.Rx; rFy+=r2.Ry; }
+    const tol=10; // 10 N
+    const okX=Math.abs(sFx+rFx)<tol, okY=Math.abs(sFy+rFy)<tol;
+    const fmtKN = v => (v/1000).toFixed(2);
+    html += `
+      <div class="sanity-row" style="margin-top:5px">
+        <span class="sanity-formula">ΣFx: ${fmtKN(sFx)}+${fmtKN(rFx)} = ${fmtKN(sFx+rFx)} kN</span>
+        <span class="sanity-badge ${okX?'sanity-pass':'sanity-fail'}">${okX?'✓ OK':'✗ FAIL'}</span>
+      </div>
+      <div class="sanity-row">
+        <span class="sanity-formula">ΣFy: ${fmtKN(sFy)}+${fmtKN(rFy)} = ${fmtKN(sFy+rFy)} kN</span>
+        <span class="sanity-badge ${okY?'sanity-pass':'sanity-fail'}">${okY?'✓ OK':'✗ FAIL'}</span>
+      </div>`;
+
+    // Max displacement check
+    if (results.maxDisp > 0) {
+      const allL = beams.map(b => { const ni=nodes.find(nn=>nn.id===b.startNodeId),nj=nodes.find(nn=>nn.id===b.endNodeId); return ni&&nj?Math.hypot(nj.x-ni.x,nj.y-ni.y):0; });
+      const maxL = Math.max(...allL, 1);
+      const ratio = results.maxDisp / maxL;
+      const okDisp = ratio < 1/150;
+      html += `
+        <div class="sanity-row">
+          <span class="sanity-formula">δ_max/L = ${results.maxDisp.toFixed(2)}/${Math.round(maxL)} = 1/${Math.round(1/Math.max(ratio,1e-9))}</span>
+          <span class="sanity-badge ${okDisp?'sanity-pass':'sanity-warn'}">${okDisp?'✓ OK':'⚠ Large'}</span>
+        </div>`;
+    }
+  }
+
+  div.innerHTML = html;
+
+  // Math panel — populate once
+  const mp = document.getElementById('math-panel');
+  if (mp && !mp.dataset.filled) {
+    mp.dataset.filled = '1';
+    mp.innerHTML = `
+      <div class="math-block">
+        <div class="math-heading">Direct Stiffness Method (DSM)</div>
+        <p class="math-text">Each beam element has 3 DOFs per node (u, v, θ). The <em>local</em> element stiffness matrix [k̄] (6×6) is assembled into the global [K] (3n×3n) via the rotation transform [T]:</p>
+        <div class="math-eq">[K] = Σ [T]ᵀ [k̄] [T]</div>
+        <div class="math-text" style="margin-top:6px">Boundary conditions applied via <em>penalty method</em>: K<sub>ii</sub> += 10²⁰ for each constrained DOF.</div>
+        <div class="math-eq">[K]{d} = {F} → {d} = [K]⁻¹{F}</div>
+        <div class="math-heading" style="margin-top:10px">Element Local Stiffness (Euler-Bernoulli)</div>
+        <div class="math-eq" style="font-size:10px">k̄ = [ EA/L, 0, 0, -EA/L, 0, 0<br>
+&nbsp;&nbsp;&nbsp;&nbsp;0, 12EI/L³, 6EI/L², 0, -12EI/L³, 6EI/L²<br>
+&nbsp;&nbsp;&nbsp;&nbsp;0, 6EI/L², 4EI/L, 0, -6EI/L², 2EI/L<br>
+&nbsp;&nbsp;&nbsp;&nbsp;-EA/L, …symmetric… ]</div>
+        <div class="math-heading" style="margin-top:10px">Hinge (Moment Release)</div>
+        <div class="math-text">A hinge end gets its own private θ-DOF, decoupled from the node rotation. This enforces M=0 at that connection.</div>
+        <div class="math-heading" style="margin-top:10px">Structural Classification</div>
+        <div class="math-eq">DSI = 3m + r − 3n − h</div>
+        <div class="math-text">m = members, r = reactions, n = nodes, h = hinge releases<br>DSI &lt; 0: mechanism · DSI = 0: determinate · DSI &gt; 0: indeterminate</div>
+        <div class="math-heading" style="margin-top:10px">Member Forces Recovery</div>
+        <div class="math-text">After solving for global {d}, local forces = [k̄][T]{d_elem} − {FEF} where {FEF} = fixed-end forces from element loads.</div>
+      </div>`;
+  }
 }
 
 // ——— Elements list ———
@@ -576,6 +685,7 @@ document.addEventListener('DOMContentLoaded', () => {
     },
     onMoveNode: (id,x,y) => moveNode(id,x,y),
     onSelectBeam: id => selectBeam(id),
+    onMoveLoad: (beamId, loadId, field, val) => updateBeamLoad(beamId, loadId, field, val),
   });
 
   // Tool buttons
@@ -767,6 +877,41 @@ document.addEventListener('DOMContentLoaded', () => {
   // Scenarios
   document.getElementById('btn-add-scenario').addEventListener('click', addScenario);
 
+  // Panel resize
+  (function() {
+    const root = document.documentElement;
+    function makeResizer(handleId, cssVar, side) {
+      const handle = document.getElementById(handleId);
+      if (!handle) return;
+      let active=false, startX=0, startW=0;
+      handle.addEventListener('mousedown', e => {
+        if(e.button!==0) return;
+        const panelId = side==='left' ? 'left-panel' : 'right-panel';
+        startW = document.getElementById(panelId).offsetWidth;
+        startX=e.clientX; active=true;
+        handle.classList.add('dragging');
+        document.body.style.cursor='col-resize';
+        document.body.style.userSelect='none';
+        e.preventDefault();
+      });
+      document.addEventListener('mousemove', e => {
+        if(!active) return;
+        const dx = side==='left' ? e.clientX-startX : startX-e.clientX;
+        const w = Math.max(160, Math.min(480, startW+dx));
+        root.style.setProperty(cssVar, w+'px');
+      });
+      document.addEventListener('mouseup', () => {
+        if(!active) return;
+        active=false;
+        handle.classList.remove('dragging');
+        document.body.style.cursor='';
+        document.body.style.userSelect='';
+      });
+    }
+    makeResizer('resize-left',  '--panel-left-w',  'left');
+    makeResizer('resize-right', '--panel-right-w', 'right');
+  })();
+
   // State subscription
   subscribe(() => {
     canvas&&canvas.render();
@@ -776,6 +921,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderSupportEditor();
     renderScenarioBar();
     refreshDiagramPanel();
+    renderSanityChecks();
   });
 
   loadExample();

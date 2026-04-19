@@ -30,6 +30,8 @@
   --header-h:       48px;
   --scenario-bar-h: 34px;
   --panel-w:        260px;
+  --panel-left-w:   230px;
+  --panel-right-w:  230px;
 }
 
 html, body { height: 100%; overflow: hidden; font-family: 'Inter', system-ui, sans-serif; font-size: 13px; background: var(--bg); color: var(--text); }
@@ -410,7 +412,52 @@ select[size] { height: auto; }
 /* ---- Frame-specific grid ---- */
 .frame-grid {
   grid-template-rows: 1fr;
-  grid-template-columns: 230px 1fr 230px;
+  grid-template-columns: var(--panel-left-w, 230px) 4px 1fr 4px var(--panel-right-w, 230px);
+}
+
+/* ---- Panel resize handles ---- */
+.panel-resize-handle {
+  background: var(--border);
+  cursor: col-resize;
+  transition: background 0.15s;
+  z-index: 10;
+  position: relative;
+}
+.panel-resize-handle:hover,
+.panel-resize-handle.dragging { background: var(--accent); }
+.panel-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0;
+  left: -4px; right: -4px; /* wider hit area */
+}
+
+/* ---- Sanity checks ---- */
+.sanity-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+  font-size: 11px;
+}
+.sanity-formula { color: var(--text2); font-family: monospace; font-size: 10px; }
+.sanity-badge {
+  font-size: 10px; font-weight: 700; padding: 1px 6px;
+  border-radius: 8px; border: 1px solid; white-space: nowrap; flex-shrink: 0;
+}
+.sanity-pass { background: rgba(62,207,142,0.12); color: var(--green); border-color: var(--green); }
+.sanity-fail { background: rgba(242,95,92,0.12); color: var(--red); border-color: var(--red); }
+.sanity-warn { background: rgba(255,179,71,0.12); color: var(--orange); border-color: var(--orange); }
+
+/* ---- Math panel ---- */
+.math-block { font-size: 11px; line-height: 1.55; }
+.math-heading { font-weight: 700; color: var(--accent); font-size: 11px; margin: 2px 0; text-transform: uppercase; letter-spacing: 0.5px; }
+.math-text { color: var(--text2); margin: 3px 0; }
+.math-eq {
+  background: #0a0d1a; border: 1px solid var(--border); border-radius: 4px;
+  padding: 5px 8px; margin: 4px 0; font-family: monospace; font-size: 10px;
+  color: #c7d2fe; white-space: pre-wrap; word-break: break-all;
 }
 
 /* ---- Legacy truss grid ---- */

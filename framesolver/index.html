@@ -36,7 +36,7 @@
 <div class="app-grid frame-grid">
 
   <!-- ══════════ LEFT PANEL ══════════ -->
-  <aside class="left-panel">
+  <aside class="left-panel" id="left-panel">
 
     <!-- Material + Section compact -->
     <section class="panel-section">
@@ -82,6 +82,7 @@
     </section>
 
   </aside>
+  <div class="panel-resize-handle" id="resize-left"></div>
 
   <!-- ══════════ CENTER PANEL ══════════ -->
   <main class="center-panel truss-center">
@@ -135,9 +136,10 @@
     </div>
 
   </main>
+  <div class="panel-resize-handle" id="resize-right"></div>
 
   <!-- ══════════ RIGHT PANEL ══════════ -->
-  <aside class="right-panel">
+  <aside class="right-panel" id="right-panel">
 
     <!-- ── Beam editor (shown when a beam is selected) ── -->
     <div id="beam-editor" style="display:none">
@@ -282,10 +284,25 @@
       <div id="results-displacements" class="results-table"></div>
     </section>
 
+    <section class="panel-section">
+      <h3>Sanity Checks</h3>
+      <div id="results-sanity"></div>
+    </section>
+
+    <section class="panel-section">
+      <details>
+        <summary class="collapsible-h3">
+          <span>Method &amp; Equations</span>
+          <span class="collapse-arrow">▶</span>
+        </summary>
+        <div id="math-panel" style="padding-top:8px"></div>
+      </details>
+    </section>
+
   </aside>
 
 </div>
 
-<script type="module" src="js/main.js?v=18"></script>
+<script type="module" src="js/main.js?v=19"></script>
 </body>
 </html>
