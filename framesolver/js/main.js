@@ -9,7 +9,7 @@ import {
   updateBeamProps, exportFullState, importState,
   getLogicalBeamGroups,
 } from './state.js?v=17';
-import { solve }              from './solver.js?v=14';
+import { solve }              from './solver.js?v=18';
 import { initCanvas }         from './canvas.js?v=17';
 import { renderDiagramsInline } from './diagrams.js?v=17';
 import { exportReport }       from './report.js?v=17';
@@ -361,9 +361,8 @@ function addNewLoad(type) {
 function fmt(v, d=2) { return isFinite(v) ? (+v).toFixed(d) : '—'; }
 
 function renderResults() {
-  const { results, nodes, beams } = getState();
+  const { results, nodes } = getState();
   const nodeOf = new Map(nodes.map((n,i)=>[n.id,i+1]));
-  const beamOf = new Map(beams.map((b,i)=>[b.id,i+1]));
   const sum  = document.getElementById('results-summary');
   const mDiv = document.getElementById('results-members');
   const rDiv = document.getElementById('results-reactions');
@@ -384,14 +383,28 @@ function renderResults() {
     <div class="result-row"><span>Max moment</span><span>${fmt(results.maxMoment/1e6)} kN·m</span></div>`;
 
   if (results.memberResults.length) {
-    let h=`<table class="res-table"><tr><th>Beam</th><th>N(kN)</th><th>Vi(kN)</th><th>Mi(kN·m)</th><th>Vj(kN)</th><th>Mj(kN·m)</th></tr>`;
-    for(const mr of results.memberResults){
-      const cls=mr.N>10?'tension':mr.N<-10?'compression':'';
-      h+=`<tr class="${cls}"><td>B${beamOf.get(mr.id)||'?'}</td>
-        <td>${fmt(mr.N/1000)}</td><td>${fmt(mr.Vi/1000)}</td><td>${fmt(mr.Mi/1e6)}</td>
-        <td>${fmt(mr.Vj/1000)}</td><td>${fmt(mr.Mj/1e6)}</td></tr>`;
-    }
-    mDiv.innerHTML=h+'</table>';
+    // Show one row per LOGICAL beam (split segments are invisible to the user)
+    const mrMap   = new Map(results.memberResults.map(mr => [mr.id, mr]));
+    const groups  = getLogicalBeamGroups();
+    let h = `<table class="res-table"><tr><th>Beam</th><th>N(kN)</th><th>Vi(kN)</th><th>Mi(kN·m)</th><th>Vj(kN)</th><th>Mj(kN·m)</th></tr>`;
+    let lIdx = 0;
+    groups.forEach((segs) => {
+      // Aggregate: N from first segment, end forces from boundary segments
+      const mrFirst = mrMap.get(segs[0].id);
+      const mrLast  = mrMap.get(segs[segs.length - 1].id);
+      if (!mrFirst) { lIdx++; return; }
+      const N   = mrFirst.N;
+      const Vi  = mrFirst.Vi;
+      const Mi  = mrFirst.Mi;
+      const Vj  = mrLast ? mrLast.Vj : mrFirst.Vj;
+      const Mj  = mrLast ? mrLast.Mj : mrFirst.Mj;
+      const cls = N > 10 ? 'tension' : N < -10 ? 'compression' : '';
+      h += `<tr class="${cls}"><td>B${lIdx+1}</td>
+        <td>${fmt(N/1000)}</td><td>${fmt(Vi/1000)}</td><td>${fmt(Mi/1e6)}</td>
+        <td>${fmt(Vj/1000)}</td><td>${fmt(Mj/1e6)}</td></tr>`;
+      lIdx++;
+    });
+    mDiv.innerHTML = h + '</table>';
   } else mDiv.innerHTML='';
 
   if (results.reactions.length) {
